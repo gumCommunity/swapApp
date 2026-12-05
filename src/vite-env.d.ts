@@ -1,0 +1,15 @@
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+    /** Link to this app on tin.bar (`https://tin.bar/app/<slug>`), shown when the page is opened elsewhere. */
+    readonly VITE_TINBAR_APP_URL?: string;
+    /** tin.bar for NFT data (default `https://tin.bar`). */
+    readonly VITE_TINBAR_ORIGIN?: string;
+    /** Redeemer and voucher collection (defaults — the current mainnet ones). */
+    readonly VITE_REDEEMER_ADDRESS?: string;
+    readonly VITE_COLLECTION_ADDRESS?: string;
+    /** `npm run dev` only: wallet of the fake tin.bar (`UQ…`); empty — a guest. */
+    readonly VITE_DEV_WALLET?: string;
+    /** `npm run dev` only: language of the fake tin.bar (`ru`, `en`); default — the browser's. */
+    readonly VITE_DEV_LANG?: string;
+}
