@@ -2,7 +2,7 @@
 import { Address, Cell } from '@ton/core';
 import { describe, expect, it } from 'vitest';
 import { getDenomination, kindOfContent, parseNftData, parseRedeemerData } from '../src/voucher/chain';
-import { fmtUnits, selectionBlock, tonNeeded, voucherBlock, type Pool, type Voucher } from '../src/voucher/logic';
+import { batches, fmtUnits, selectionBlock, tonNeeded, voucherBlock, type Pool, type Voucher } from '../src/voucher/logic';
 import { buildRedeemMessage, contentHash, NFT_TRANSFER_OP, REDEEM_FORWARD_AMOUNT } from '../src/voucher/payload';
 import { hidesVoucher, loadPending, PENDING_TTL_MS, savePending, type PendingRec } from '../src/voucher/pending';
 import type { TinApi } from '../src/tin/tin';
@@ -113,6 +113,17 @@ describe('why not', () => {
         expect(tonNeeded(3)).toBe(110_000_000n);
         expect(selectionBlock([v('2.json'), v('2.json'), v('2.json')], pool(), 109_999_999n)).toBe('low_ton');
         expect(selectionBlock([v('2.json')], pool(), null)).toBeNull(); // unknown balance: the wallet decides
+        // 5 vouchers on a v4 wallet are 2 transfers: two sending fees
+        const five = Array.from({ length: 5 }, () => v('2.json'));
+        expect(tonNeeded(5, 2)).toBe(190_000_000n);
+        expect(selectionBlock(five, pool(), 189_999_999n, 4)).toBe('low_ton');
+        expect(selectionBlock(five, pool(), 189_999_999n, 32)).toBeNull();
+    });
+
+    it('transfers by the wallet limit', () => {
+        expect(batches([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4)).toEqual([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10]]);
+        expect(batches([1, 2, 3], 32)).toEqual([[1, 2, 3]]);
+        expect(batches([1, 2, 3, 4, 5], Number.NaN)).toHaveLength(2); // unknown — as v4
     });
 
     it('numbers by language', () => {

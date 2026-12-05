@@ -17,6 +17,8 @@ export interface TrackOptions {
     /** After `validUntil` + this, an untouched voucher was never sent: the transfer expired. */
     expiredGraceMs?: number;
     pollMs?: number;
+    /** Ask tin.bar to push changes (it allows 10 watched accounts per app); false — the slow check only. */
+    watch?: boolean;
     now?: () => number;
 }
 
@@ -109,10 +111,12 @@ export function trackVoucher(ton: Ton, rec: PendingRec, onState: (s: PendingStat
         }
     }
 
-    ton.watch(rec.nft, (acc) => void check(acc)).then(
-        (u) => (stopped ? u() : (unwatch = u)),
-        () => void check(), // no live updates (limit, old tin.bar): the slow check works alone
-    );
+    if (o.watch === false) void check();
+    else
+        ton.watch(rec.nft, (acc) => void check(acc)).then(
+            (u) => (stopped ? u() : (unwatch = u)),
+            () => void check(), // no live updates (limit, old tin.bar): the slow check works alone
+        );
     timer = setInterval(() => void check(), o.pollMs ?? 15_000);
     return { stop, done };
 }

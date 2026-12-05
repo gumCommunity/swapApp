@@ -2,8 +2,17 @@
 import type { RedeemerState } from './chain';
 import { REDEEM_TX_AMOUNT, REDEEMER_MIN_TON, USER_FEE_RESERVE } from './payload';
 
-/** tin.bar takes at most 4 messages per transfer: up to 4 vouchers with one signature. */
-export const MAX_BATCH = 4;
+/**
+ * Vouchers selected at once. One transfer takes as many as the wallet signs (`Session.maxMessages`:
+ * 4 for v4, up to 32 for W5); a bigger selection goes as several transfers in a row.
+ */
+export const MAX_SELECTED = 100;
+
+/** Split the selection into transfers of `perTransfer` vouchers. */
+export function batches<T>(list: readonly T[], perTransfer: number): T[][] {
+    const n = Number.isFinite(perTransfer) && perTransfer >= 1 ? Math.floor(perTransfer) : 4;
+    return Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+}
 
 export interface Voucher {
     address: string;
@@ -46,11 +55,16 @@ export function poolBlock(pool: Pool): Block | null {
     return null;
 }
 
-/** TON the user needs for `n` vouchers in one transfer. */
-export const tonNeeded = (n: number): bigint => REDEEM_TX_AMOUNT * BigInt(n) + USER_FEE_RESERVE;
+/** TON the user needs for `n` vouchers sent as `transfers` transfers (each pays its own sending fee). */
+export const tonNeeded = (n: number, transfers = 1): bigint => REDEEM_TX_AMOUNT * BigInt(n) + USER_FEE_RESERVE * BigInt(transfers);
 
 /** Why the selection cannot be sent (null — it can): each voucher, the pool for the sum, TON for fees. */
-export function selectionBlock(list: readonly Voucher[], pool: Pool | null, userTon: bigint | null): Block | null {
+export function selectionBlock(
+    list: readonly Voucher[],
+    pool: Pool | null,
+    userTon: bigint | null,
+    perTransfer = 4,
+): Block | null {
     for (const v of list) {
         const b = voucherBlock(v, pool);
         if (b) return b;
@@ -58,7 +72,7 @@ export function selectionBlock(list: readonly Voucher[], pool: Pool | null, user
     if (!pool || !list.length) return null;
     const sum = list.reduce((a, v) => a + amountOf(v, pool), 0n);
     if (pool.state.gumBalance < sum) return 'pool_empty';
-    if (userTon !== null && userTon < tonNeeded(list.length)) return 'low_ton';
+    if (userTon !== null && userTon < tonNeeded(list.length, batches(list, perTransfer).length)) return 'low_ton';
     return null;
 }
 

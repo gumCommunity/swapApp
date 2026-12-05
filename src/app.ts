@@ -1,5 +1,6 @@
-// The exchange page: vouchers of the signed-in wallet → select up to 4 → one transfer → follow each voucher
-// until GUM arrive (or it comes back). Data: tin.bar only (NFT list, its warehouse for contract state).
+// The exchange page: vouchers of the signed-in wallet → select → transfers of as many vouchers as the wallet
+// signs at once (v4 — 4, W5 — up to 32) → follow each voucher until GUM arrive (or it comes back).
+// Data: tin.bar only (NFT list, its warehouse for contract state).
 import { Address } from '@ton/core';
 import { COLLECTION_ADDRESS, EXPLORER, GUM_DECIMALS, REDEEMER_ADDRESS, VOUCHER_KINDS } from './config';
 import { pickLang } from './i18n';
@@ -8,8 +9,9 @@ import { WalletError, type Session } from './tin/session';
 import { getDenomination, getNftData, getRedeemerState, kindOfContent } from './voucher/chain';
 import {
     amountOf,
+    batches,
     fmtUnits,
-    MAX_BATCH,
+    MAX_SELECTED,
     poolBlock,
     selectionBlock,
     tonNeeded,
@@ -23,6 +25,10 @@ import { trackVoucher, type TrackOptions, type Tracker } from './voucher/track';
 
 /** NFT pages of the wallet to read (100 each). */
 const MAX_PAGES = 10;
+/** tin.bar pushes changes of 10 accounts per app: vouchers beyond these are checked slowly. */
+const LIVE_WATCHES = 8;
+/** Slow checks of all followed vouchers together — not more often (2 requests each; tin.bar allows 120 a minute). */
+const SLOW_CHECKS_PER_MIN = 24;
 
 export interface AppOptions {
     storage?: Storage | null;
@@ -149,7 +155,7 @@ export function runApp(s: Session, opts: AppOptions = {}) {
         setStatus('');
         if (selected.has(v.raw)) selected.delete(v.raw);
         else if (voucherBlock(v, pool)) return;
-        else if (selected.size >= MAX_BATCH) setStatus(T.maxBatch(MAX_BATCH), 'warn');
+        else if (selected.size >= MAX_SELECTED) setStatus(T.maxSelected(MAX_SELECTED), 'warn');
         else selected.add(v.raw);
         render();
     }
@@ -160,8 +166,8 @@ export function runApp(s: Session, opts: AppOptions = {}) {
         if (selected.size) selected.clear();
         else {
             const free = visible().filter((v) => !voucherBlock(v, pool));
-            for (const v of free.slice(0, MAX_BATCH)) selected.add(v.raw);
-            if (free.length > MAX_BATCH) setStatus(T.maxBatch(MAX_BATCH), 'warn');
+            for (const v of free.slice(0, MAX_SELECTED)) selected.add(v.raw);
+            if (free.length > MAX_SELECTED) setStatus(T.maxSelected(MAX_SELECTED), 'warn');
         }
         render();
     };
@@ -211,15 +217,18 @@ export function runApp(s: Session, opts: AppOptions = {}) {
         bar.hidden = !s.wallet || !pick.length;
         if (pick.length) {
             const sum = pick.reduce((a, v) => a + amountOf(v, pool), 0n);
-            const block = selectionBlock(pick, pool, userTon);
+            const block = selectionBlock(pick, pool, userTon, s.maxMessages);
+            const parts = batches(pick, s.maxMessages).length;
             redeemBtn.textContent = T.redeemBtn(T.vouchers(pick.length), gum(sum));
             redeemBtn.disabled = sending || !!block;
             barNote.textContent =
                 block === 'low_ton'
-                    ? T.lowTon(ton(tonNeeded(pick.length)))
+                    ? T.lowTon(ton(tonNeeded(pick.length, parts)))
                     : block
                       ? T.blocks[block]
-                      : T.fee(ton(REDEEM_TX_AMOUNT * BigInt(pick.length)));
+                      : [parts > 1 ? T.parts(parts, s.maxMessages) : '', T.fee(ton(REDEEM_TX_AMOUNT * BigInt(pick.length)))]
+                            .filter(Boolean)
+                            .join(' ');
             barNote.className = block ? 'small warn' : 'small muted';
         }
     }
@@ -344,6 +353,7 @@ export function runApp(s: Session, opts: AppOptions = {}) {
     function follow(rec: PendingRec) {
         if (!wallet || trackers.has(rec.raw) || isFinal(rec.state)) return;
         const g = generation;
+        const followed = trackers.size + 1;
         const t = trackVoucher(
             s.ton,
             rec,
@@ -361,47 +371,67 @@ export function runApp(s: Session, opts: AppOptions = {}) {
                     if (st !== 'burned') setTimeout(() => void loadVouchers(), 3_000);
                 }
             },
-            { userRaw: toRaw(wallet), redeemerRaw, now, ...opts.track },
+            {
+                userRaw: toRaw(wallet),
+                redeemerRaw,
+                now,
+                watch: followed <= LIVE_WATCHES,
+                pollMs: Math.max(15_000, Math.ceil((followed * 60_000) / SLOW_CHECKS_PER_MIN)),
+                ...opts.track,
+            },
         );
         trackers.set(rec.raw, t);
     }
 
+    /** One transfer (one signature): its vouchers leave the list and are followed. */
+    async function sendPart(part: Voucher[]): Promise<void> {
+        // lt before sending: tells "processed and came back" from "not processed yet"
+        const lts = await Promise.all(part.map((v) => s.ton.account(v.address).then((a) => a.lastTxLt, () => null)));
+        const validUntil = Math.floor(now() / 1000) + 300;
+        const qid = BigInt(now());
+        await s.sendTransaction({
+            validUntil,
+            messages: part.map((v, i) => buildRedeemMessage(v.address, REDEEMER_ADDRESS, qid + BigInt(i))),
+        });
+        const at = now();
+        const recs: PendingRec[] = part.map((v, i) => ({
+            nft: v.address,
+            raw: v.raw,
+            name: v.name,
+            image: v.image,
+            amount: amountOf(v, pool).toString(),
+            ltBefore: lts[i] ?? null,
+            at,
+            validUntil,
+            state: 'sent',
+        }));
+        pending = [...recs, ...pending.filter((p) => !recs.some((r) => r.raw === p.raw))];
+        for (const v of part) selected.delete(v.raw);
+        persist();
+        recs.forEach(follow);
+    }
+
     redeemBtn.onclick = async () => {
         const pick = chosen();
-        if (sending || !pick.length || !wallet || selectionBlock(pick, pool, userTon)) return;
+        if (sending || !pick.length || !wallet || selectionBlock(pick, pool, userTon, s.maxMessages)) return;
         const g = generation;
+        const parts = batches(pick, s.maxMessages);
         sending = true;
-        setStatus(T.confirm);
-        render();
+        let done = 0;
         try {
-            // lt before sending: tells "processed and came back" from "not processed yet"
-            const lts = await Promise.all(pick.map((v) => s.ton.account(v.address).then((a) => a.lastTxLt, () => null)));
-            const validUntil = Math.floor(now() / 1000) + 300;
-            const qid = BigInt(now());
-            await s.sendTransaction({
-                validUntil,
-                messages: pick.map((v, i) => buildRedeemMessage(v.address, REDEEMER_ADDRESS, qid + BigInt(i))),
-            });
-            if (g !== generation) return;
-            const at = now();
-            const recs: PendingRec[] = pick.map((v, i) => ({
-                nft: v.address,
-                raw: v.raw,
-                name: v.name,
-                image: v.image,
-                amount: amountOf(v, pool).toString(),
-                ltBefore: lts[i] ?? null,
-                at,
-                validUntil,
-                state: 'sent',
-            }));
-            pending = [...recs, ...pending.filter((p) => !recs.some((r) => r.raw === p.raw))];
-            selected.clear();
-            persist();
+            for (const [i, part] of parts.entries()) {
+                setStatus(parts.length > 1 ? T.confirmPart(i + 1, parts.length) : T.confirm);
+                render();
+                await sendPart(part);
+                if (g !== generation) return;
+                done += part.length;
+            }
             setStatus('');
-            recs.forEach(follow);
         } catch (e) {
+            if (g !== generation) return;
             showError(e);
+            // part of the selection is on its way: say how much, the rest stays selected
+            if (done) setStatus(`${status.textContent} ${T.sentOf(done, pick.length)}`, 'warn');
         } finally {
             sending = false;
             render();

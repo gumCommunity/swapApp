@@ -3,7 +3,9 @@
 A [tin.bar](https://tin.bar) mini app that exchanges [Gumcoin NFT vouchers](https://github.com/gumCommunity/nft-voucher)
 for GUM through the [voucher redeemer](https://github.com/gumCommunity/voucher-redeemer) contract.
 
-- The user picks vouchers (up to 4 at once) and signs **one** transfer in the tin.bar window and the wallet.
+- The user picks vouchers (up to 100) and signs them in the tin.bar window and the wallet: one transfer
+  takes as many vouchers as the wallet signs at once — **4 for v4 wallets, up to 32 for W5**
+  (`s.maxMessages`, tin.bar learns it from the wallet); more go as several transfers in a row.
 - Each voucher goes to the redeemer, which checks it, burns it and sends GUM — usually within seconds.
 - The voucher leaves the list at once and is followed until the result: "Done: +10 000 GUM", or "came back
   to your wallet" (the redeemer returns what it cannot pay for: paused, empty pool, unknown kind).
@@ -32,9 +34,13 @@ A redeemed voucher stays on-chain as an active account without an owner, so "bur
 
 Exactly the one of the redeemer's own page (`src/voucher/payload.ts`, tested there against the contract):
 a TEP-62 NFT transfer to the redeemer, `response_destination = none`, `forward_amount = 0.015 TON`,
-**0.03 TON attached** — the network fee, not returned. Up to 4 messages in one transfer (tin.bar's limit).
+**0.03 TON attached** — the network fee, not returned. One message per voucher; a transfer holds up to
+`s.maxMessages` of them, each transfer also pays its own sending fee (0.02 TON is kept for it).
 
 ## Following a voucher
+
+tin.bar pushes changes of up to 10 accounts per app, so the first 8 followed vouchers get live updates and the
+rest are checked slowly (all together not more than 24 checks a minute — tin.bar allows 120 requests a minute).
 
 Sent vouchers are kept in `localStorage` per wallet for 15 minutes (`src/voucher/pending.ts`): they stay
 hidden from the list and keep being followed after a reload, until tin.bar sees the new owner.

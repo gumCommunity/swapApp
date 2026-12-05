@@ -42,7 +42,7 @@ function memStorage(): Storage {
     };
 }
 
-function session(items: Nft[], f = fakeTon()) {
+function session(items: Nft[], f = fakeTon(), maxMessages = 4) {
     const sent: TinTx[] = [];
     const refreshed: string[] = [];
     let owned = [...items];
@@ -51,6 +51,7 @@ function session(items: Nft[], f = fakeTon()) {
         lang: 'ru',
         scheme: 'light',
         wallet: USER,
+        maxMessages,
         initData: null,
         getInitData: async () => null,
         connect: async () => USER,
@@ -106,23 +107,47 @@ describe('the page', () => {
         expect(root.querySelector<HTMLElement>('.bar')!.hidden).toBe(true);
     });
 
-    it('select → one transfer to the redeemer; selection capped at 4', async () => {
-        const { s, sent } = session([0, 1, 2, 3, 4].map((i) => nft(i)));
+    it('select → one transfer to the redeemer (W5: all 5 with one signature)', async () => {
+        const { s, sent } = session([0, 1, 2, 3, 4].map((i) => nft(i)), fakeTon(), 32);
         runApp(s, { storage: memStorage(), root });
         await settle();
         tiles().forEach((t) => t.click());
-        expect(root.querySelectorAll('.tile.selected')).toHaveLength(4);
-        expect(root.querySelector('.status')!.textContent).toContain('Не больше 4');
-        expect(button().textContent!.replace(/\s/g, ' ')).toBe('Обменять 4 ваучера · 40 000 GUM');
+        expect(root.querySelectorAll('.tile.selected')).toHaveLength(5);
+        expect(button().textContent!.replace(/\s/g, ' ')).toBe('Обменять 5 ваучеров · 50 000 GUM');
+        expect(root.querySelector('.bar .small')!.textContent).not.toContain('подпис');
         button().click();
         await settle();
         expect(sent).toHaveLength(1);
-        expect(sent[0]!.messages.map((m) => m.address)).toEqual([0, 1, 2, 3].map(addr));
+        expect(sent[0]!.messages.map((m) => m.address)).toEqual([0, 1, 2, 3, 4].map(addr));
         expect(sent[0]!.messages.every((m) => m.amount === '30000000')).toBe(true);
         expect(sent[0]!.validUntil).toBe(1_800_000_000 + 300);
         // gone from the list at once, shown "in progress"
-        expect(tiles()).toHaveLength(1);
+        expect(tiles()).toHaveLength(0);
+        expect(root.querySelectorAll('.row-item.sent')).toHaveLength(5);
+    });
+
+    it('v4 wallet: 10 vouchers — 3 signatures of 4, 4 and 2; cancelled on the 2nd — the rest stays selected', async () => {
+        const { s, sent } = session([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => nft(i, '2.json')));
+        runApp(s, { storage: memStorage(), root });
+        await settle();
+        root.querySelector<HTMLButtonElement>('.list-head .link-btn')!.click(); // select all
+        expect(root.querySelectorAll('.tile.selected')).toHaveLength(10);
+        expect(root.querySelector('.bar .small')!.textContent).toContain('3 подписи: кошелёк подписывает до 4 ваучеров');
+        (s.sendTransaction as ReturnType<typeof vi.fn>)
+            .mockImplementationOnce(async (tx: TinTx) => (sent.push(tx), { boc: 'x' }))
+            .mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'WalletError', code: 'user_rejected' }));
+        button().click();
+        await settle();
+        expect(sent.map((t) => t.messages.length)).toEqual([4]);
+        expect(root.querySelector('.status')!.textContent).toContain('Отправлено 4 из 10');
+        expect(root.querySelectorAll('.tile.selected')).toHaveLength(6);
         expect(root.querySelectorAll('.row-item.sent')).toHaveLength(4);
+
+        button().click(); // again: the 6 left go as 4 + 2
+        await settle();
+        expect(sent.map((t) => t.messages.length)).toEqual([4, 4, 2]);
+        expect(root.querySelectorAll('.row-item.sent')).toHaveLength(10);
+        expect(root.querySelector('.status')!.textContent).toBe('');
     });
 
     it('burned → done, tin.bar asked to re-read; returned → back in the list', async () => {

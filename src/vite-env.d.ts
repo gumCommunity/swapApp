@@ -10,6 +10,8 @@ interface ImportMetaEnv {
     readonly VITE_COLLECTION_ADDRESS?: string;
     /** `npm run dev` only: wallet of the fake tin.bar (`UQ…`); empty — a guest. */
     readonly VITE_DEV_WALLET?: string;
+    /** `npm run dev` only: messages the fake wallet signs at once (default 4; W5 — 32). */
+    readonly VITE_DEV_MAX_MESSAGES?: string;
     /** `npm run dev` only: language of the fake tin.bar (`ru`, `en`); default — the browser's. */
     readonly VITE_DEV_LANG?: string;
 }
