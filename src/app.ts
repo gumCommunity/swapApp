@@ -98,11 +98,21 @@ export function runApp(s: Session, opts: AppOptions = {}) {
 
     const progressBox = $('section', 'card');
     const progressList = $('div', 'progress');
-    progressBox.append($('h2', '', T.inProgress), progressList);
+    const progressHead = $('div', 'list-head');
+    const hideAllBtn = $('button', 'link-btn hide-all', T.hideAll);
+    progressHead.append($('h2', '', T.recent), hideAllBtn);
+    const progressSummary = $('p', 'small');
+    progressBox.append(progressHead, progressSummary, progressList);
+    // «Скрыть все» — только законченные: те, что ещё в пути, остаются (их итог ещё придёт)
+    hideAllBtn.onclick = () => {
+        pending = pending.filter((p) => !isFinal(p.state));
+        persist();
+        render();
+    };
 
     const listBox = $('section', 'card');
     const listHead = $('div', 'list-head');
-    const selectAllBtn = $('button', 'link-btn', T.selectAll);
+    const selectAllBtn = $('button', 'link-btn select-all', T.selectAll);
     listHead.append($('h2', '', T.myVouchers), selectAllBtn);
     const grid = $('div', 'grid');
     const listNote = $('p', 'muted small');
@@ -195,6 +205,16 @@ export function runApp(s: Session, opts: AppOptions = {}) {
         guestBox.hidden = !!s.wallet;
         progressBox.hidden = !pending.length;
         progressList.replaceChildren(...pending.map(progressRow));
+        const done = pending.filter((p) => p.state === 'burned');
+        const onWay = pending.filter((p) => !isFinal(p.state)).length;
+        const parts = [
+            done.length ? T.summaryDone(T.vouchers(done.length), gum(done.reduce((a, p) => a + BigInt(p.amount), 0n))) : '',
+            onWay ? T.summaryOnWay(onWay) : '',
+        ].filter(Boolean);
+        progressSummary.textContent = parts.join(' · ');
+        progressSummary.className = done.length ? 'small ok' : 'small muted';
+        progressSummary.hidden = !parts.length;
+        hideAllBtn.hidden = pending.filter((p) => isFinal(p.state)).length < 2;
 
         listBox.hidden = !s.wallet;
         const list = visible();

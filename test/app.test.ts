@@ -130,7 +130,7 @@ describe('the page', () => {
         const { s, sent } = session([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => nft(i, '2.json')));
         runApp(s, { storage: memStorage(), root });
         await settle();
-        root.querySelector<HTMLButtonElement>('.list-head .link-btn')!.click(); // select all
+        root.querySelector<HTMLButtonElement>('.select-all')!.click();
         expect(root.querySelectorAll('.tile.selected')).toHaveLength(10);
         expect(root.querySelector('.bar .small')!.textContent).toContain('3 подписи: кошелёк подписывает до 4 ваучеров');
         (s.sendTransaction as ReturnType<typeof vi.fn>)
@@ -168,8 +168,16 @@ describe('the page', () => {
         expect(root.querySelector('.row-item.burned')!.textContent!.replace(/\s/g, ' ')).toContain('+10 000 GUM');
         expect(root.querySelector('.row-item.returned')).not.toBeNull();
         expect(refreshed.sort()).toEqual([addr(1), addr(2)].sort());
+        // итог сверху и «Скрыть все» (законченных — двое)
+        expect(root.querySelector('.progress')!.parentElement!.textContent!.replace(/\s/g, ' ')).toContain(
+            'Обменено 1 ваучер · +10 000 GUM',
+        );
+        const hideAll = root.querySelector<HTMLButtonElement>('.hide-all')!;
+        expect(hideAll.hidden).toBe(false);
         await vi.advanceTimersByTimeAsync(3_100);
         expect(tiles().map((t) => t.querySelector('.tile-sub')!.textContent)).toEqual(['#2']);
+        hideAll.click();
+        expect(root.querySelectorAll('.row-item')).toHaveLength(0);
     });
 
     it('«вернулся» с прошлого раза, а ваучер на деле сожжён — при открытии «Готово» (06.12.2026)', async () => {

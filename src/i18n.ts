@@ -34,7 +34,10 @@ const en = {
         low_ton: 'Not enough TON for the network fee',
     } satisfies Record<Block, string>,
     lowTon: (need: string) => `You need at least ${need} TON on your wallet for the network fee.`,
-    inProgress: 'In progress',
+    recent: 'Recent exchanges',
+    summaryDone: (vouchers: string, gum: string) => `Exchanged ${vouchers} · +${gum} GUM`,
+    summaryOnWay: (n: number) => `on the way: ${n}`,
+    hideAll: 'Hide all',
     states: {
         sent: 'Sent, waiting for the network…',
         at_redeemer: 'The contract got the voucher, sending GUM…',
@@ -87,7 +90,10 @@ const ru: typeof en = {
         low_ton: 'Не хватает TON на комиссию сети',
     },
     lowTon: (need: string) => `Для комиссии сети на кошельке нужно не меньше ${need} TON.`,
-    inProgress: 'В обработке',
+    recent: 'Последние обмены',
+    summaryDone: (vouchers: string, gum: string) => `Обменено ${vouchers} · +${gum} GUM`,
+    summaryOnWay: (n: number) => `в пути: ${n}`,
+    hideAll: 'Скрыть все',
     states: {
         sent: 'Отправлен, ждём сеть…',
         at_redeemer: 'Контракт получил ваучер, отправляет GUM…',
