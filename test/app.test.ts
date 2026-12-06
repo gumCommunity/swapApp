@@ -164,12 +164,35 @@ describe('the page', () => {
         expect(root.querySelectorAll('.row-item.at_redeemer')).toHaveLength(2);
         f.set(addr(1), { owner: null, lt: '103' });
         f.set(addr(2), { owner: USER, lt: '103' });
-        await settle();
+        await vi.advanceTimersByTimeAsync(4_200); // «вернулся» подтверждается второй проверкой
         expect(root.querySelector('.row-item.burned')!.textContent!.replace(/\s/g, ' ')).toContain('+10 000 GUM');
         expect(root.querySelector('.row-item.returned')).not.toBeNull();
         expect(refreshed.sort()).toEqual([addr(1), addr(2)].sort());
         await vi.advanceTimersByTimeAsync(3_100);
         expect(tiles().map((t) => t.querySelector('.tile-sub')!.textContent)).toEqual(['#2']);
+    });
+
+    it('«вернулся» с прошлого раза, а ваучер на деле сожжён — при открытии «Готово» (06.12.2026)', async () => {
+        const storage = memStorage();
+        const a = session([nft(1)]);
+        const app = runApp(a.s, { storage, root });
+        await settle();
+        tiles()[0]!.click();
+        button().click();
+        await settle();
+        app.dispose();
+        // запись прошлой версии приложения: «вернулся», а NFT сожжён
+        const saved = JSON.parse(storage.getItem(`swapapp:pending:v1:${USER}`)!) as { state: string }[];
+        saved[0]!.state = 'returned';
+        storage.setItem(`swapapp:pending:v1:${USER}`, JSON.stringify(saved));
+        a.f.set(addr(1), { owner: null, lt: '103' }, false);
+
+        document.body.innerHTML = '<main id="app"></main>';
+        root = document.getElementById('app')!;
+        runApp(session([], a.f).s, { storage, root });
+        await settle();
+        expect(root.querySelector('.row-item.burned')).not.toBeNull();
+        expect(root.querySelector('.row-item.returned')).toBeNull();
     });
 
     it('cancelled in the wallet — nothing hidden, selection kept', async () => {

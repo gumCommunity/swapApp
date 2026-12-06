@@ -16,6 +16,8 @@ export interface TrackOptions {
     timeoutMs?: number;
     /** After `validUntil` + this, an untouched voucher was never sent: the transfer expired. */
     expiredGraceMs?: number;
+    /** "Came back" is final and alarming: confirmed by a second look at least this much later. */
+    confirmReturnMs?: number;
     pollMs?: number;
     /** Ask tin.bar to push changes (it allows 10 watched accounts per app); false — the slow check only. */
     watch?: boolean;
@@ -55,6 +57,10 @@ export function trackVoucher(ton: Ton, rec: PendingRec, onState: (s: PendingStat
     const timeoutMs = o.timeoutMs ?? 12 * 60_000;
     const graceMs = o.expiredGraceMs ?? 60_000;
     let sawRedeemer = rec.state === 'at_redeemer';
+    // "came back" seen once — confirm later (a first look can read a cached answer of the old state)
+    let returnSeenAt: number | null = null;
+    const confirmMs = o.confirmReturnMs ?? 4_000;
+    let confirmTimer: ReturnType<typeof setTimeout> | null = null;
     let atRedeemerSince: number | null = sawRedeemer ? now() : null;
     let stopped = false;
     let checking = false;
@@ -68,6 +74,7 @@ export function trackVoucher(ton: Ton, rec: PendingRec, onState: (s: PendingStat
         if (stopped) return;
         stopped = true;
         if (timer) clearInterval(timer);
+        if (confirmTimer) clearTimeout(confirmTimer);
         unwatch?.();
     };
     const end = (s: PendingState) => {
@@ -89,7 +96,16 @@ export function trackVoucher(ton: Ton, rec: PendingRec, onState: (s: PendingStat
             const nft = await getNftData(ton, rec.nft);
             if (stopped) return;
             const st = classify({ nft, lastTxLt: account.lastTxLt }, rec, { userRaw: o.userRaw, redeemerRaw: o.redeemerRaw, sawRedeemer });
-            if (st === 'burned' || st === 'returned') return end(st);
+            if (st === 'burned') return end(st);
+            if (st === 'returned') {
+                if (returnSeenAt !== null && now() - returnSeenAt >= confirmMs) return end(st);
+                if (returnSeenAt === null) {
+                    returnSeenAt = now();
+                    confirmTimer = setTimeout(() => void check(), confirmMs + 100);
+                }
+                return;
+            }
+            returnSeenAt = null; // not "back" any more — the first look was old
             if (st === 'at_redeemer') {
                 if (!sawRedeemer) {
                     sawRedeemer = true;

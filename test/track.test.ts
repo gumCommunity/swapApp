@@ -53,7 +53,21 @@ describe('tracking a voucher', () => {
         f.set(NFT_19, { owner: REDEEMER, lt: '101' });
         await vi.advanceTimersByTimeAsync(10);
         f.set(NFT_19, { owner: NFT_19_OWNER, lt: '103' });
+        await vi.advanceTimersByTimeAsync(5_000); // «вернулся» — подтверждается второй проверкой
         expect(await t.done).toBe('returned');
+    });
+
+    it('first look is old (new lt, owner still the user), then burned — done, not "came back" (06.12.2026)', async () => {
+        const f = fakeTon();
+        f.set(NFT_19, { owner: NFT_19_OWNER, lt: '100' });
+        const { t, states } = run(f);
+        await vi.advanceTimersByTimeAsync(10);
+        f.set(NFT_19, { owner: NFT_19_OWNER, lt: '101' }); // кадр пришёл, ответ get-метода — ещё старый
+        await vi.advanceTimersByTimeAsync(1_000);
+        f.set(NFT_19, { owner: null, lt: '103' });
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await t.done).toBe('burned');
+        expect(states).toEqual(['burned']);
     });
 
     it('the transfer failed on the NFT (new lt, still the user) — returned', async () => {
@@ -62,6 +76,7 @@ describe('tracking a voucher', () => {
         const { t } = run(f);
         await vi.advanceTimersByTimeAsync(10);
         f.set(NFT_19, { owner: NFT_19_OWNER, lt: '101' });
+        await vi.advanceTimersByTimeAsync(5_000);
         expect(await t.done).toBe('returned');
     });
 

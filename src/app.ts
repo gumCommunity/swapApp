@@ -438,6 +438,25 @@ export function runApp(s: Session, opts: AppOptions = {}) {
         }
     };
 
+    /**
+     * "Came back" records from an earlier visit: look again — an older app version could show
+     * "came back" for a voucher that was in fact redeemed (06.12.2026: an answer from before the
+     * change was read right after it).
+     */
+    function recheckReturned() {
+        const g = generation;
+        for (const p of pending.filter((r) => r.state === 'returned')) {
+            getNftData(s.ton, p.nft)
+                .then((d) => {
+                    if (g !== generation || !d.burned) return;
+                    p.state = 'burned';
+                    persist();
+                    render();
+                })
+                .catch(() => {});
+        }
+    }
+
     // ---------- wallet ----------
     function start() {
         if (started && s.wallet === wallet) {
@@ -458,6 +477,7 @@ export function runApp(s: Session, opts: AppOptions = {}) {
         void loadPool();
         if (wallet) {
             pending.forEach(follow);
+            recheckReturned();
             void loadVouchers();
             void loadUserTon();
         }
