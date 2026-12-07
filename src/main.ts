@@ -14,6 +14,8 @@ if (s) {
     document.documentElement.lang = s.lang;
     document.title = pickLang(s.lang).title;
     runApp(s);
+    // the first screen is drawn in tin.bar's theme — now hide tin.bar's loader (no light flash)
+    requestAnimationFrame(() => void tin?.ready().catch(() => undefined));
 } else {
     showOpenInTinbar();
 }
